@@ -54,6 +54,15 @@ def pick_font_size(text: str, is_poster: bool = False) -> int:
     return 30
 
 
+import re
+
+def render_inline_md(s: str) -> str:
+    esc = html.escape(s)
+    esc = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", esc)
+    esc = re.sub(r"`([^`]+)`", r"<code>\1</code>", esc)
+    return esc
+
+
 def format_paragraphs(text: str) -> str:
     normalized = text.replace("\\n", "\n").strip()
     if not normalized:
@@ -61,9 +70,18 @@ def format_paragraphs(text: str) -> str:
     blocks = [b.strip() for b in normalized.split("\n\n") if b.strip()]
     paras = []
     for block in blocks:
-        lines = [html.escape(ln.strip()) for ln in block.splitlines() if ln.strip()]
-        if lines:
-            paras.append(f"<p>{'<br/>'.join(lines)}</p>")
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        rendered = []
+        for ln in lines:
+            if ln.startswith("> "):
+                rendered.append(f'<span class="inline-quote">{render_inline_md(ln[2:].strip())}</span>')
+            elif ln.startswith(("- ", "• ")):
+                rendered.append(f"• {render_inline_md(ln[2:].strip())}")
+            else:
+                rendered.append(render_inline_md(ln))
+        paras.append(f"<p>{'<br/>'.join(rendered)}</p>")
     return "\n".join(paras) if paras else "<p></p>"
 
 
@@ -331,19 +349,26 @@ def render_one(chrome: str, html_content: str, out_path: Path) -> None:
     with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as tf:
         tf.write(html_content)
         tmp_html = tf.name
+    tmp_profile = tempfile.mkdtemp(prefix="lunacard_chrome_")
     try:
         cmd = [
             chrome,
             "--headless=new",
             "--disable-gpu",
             "--no-sandbox",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-extensions",
+            "--disable-background-networking",
+            "--disable-sync",
             "--hide-scrollbars",
+            f"--user-data-dir={tmp_profile}",
             "--window-size=1080,1440",
             "--force-device-scale-factor=1",
             f"--screenshot={out_path}",
             f"file://{tmp_html}",
         ]
-        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         if proc.returncode != 0 or not out_path.is_file():
             raise RuntimeError("Chrome 无头渲染失败，请确认本机 Chrome 可正常运行。")
     finally:
@@ -351,6 +376,7 @@ def render_one(chrome: str, html_content: str, out_path: Path) -> None:
             os.remove(tmp_html)
         except OSError:
             pass
+        shutil.rmtree(tmp_profile, ignore_errors=True)
 
 
 def parse_batch(md_path: Path) -> list:

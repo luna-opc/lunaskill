@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# 轻量版本检查脚本：24 小时内最多请求一次远端 UPDATE.json，失败静默跳过，绝不阻塞主流程。
+# 轻量版本检查脚本：24 小时内最多请求一次远端 UPDATE.json（支持 jsDelivr 国内加速回退），失败静默跳过，绝不阻塞主流程。
 set -euo pipefail
 
-LOCAL_VER="${1:-1.0.0}"
-REMOTE_URL="${LUNA_UPDATE_URL:-https://raw.githubusercontent.com/luna-opc/lunaskill/main/UPDATE.json}"
+LOCAL_VER="${1:-2.1.0}"
+PRIMARY_URL="${LUNA_UPDATE_URL:-https://cdn.jsdelivr.net/gh/luna-opc/lunaskill@main/UPDATE.json}"
+FALLBACK_URL="https://raw.githubusercontent.com/luna-opc/lunaskill/main/UPDATE.json"
 CACHE_DIR="${HOME}/.luna"
 CACHE_FILE="${CACHE_DIR}/update_check_at"
 
-[ -z "${REMOTE_URL}" ] && exit 0
 mkdir -p "${CACHE_DIR}"
 
 NOW=$(date +%s)
@@ -18,9 +18,10 @@ if [ -f "${CACHE_FILE}" ]; then
   fi
 fi
 
-echo "${NOW}" > "${CACHE_FILE}"
-JSON=$(curl -fsSL --max-time 2 "${REMOTE_URL}" 2>/dev/null || true)
+JSON=$(curl -fsSL --max-time 3 "${PRIMARY_URL}" 2>/dev/null || curl -fsSL --max-time 3 "${FALLBACK_URL}" 2>/dev/null || true)
 [ -z "${JSON}" ] && exit 0
+
+echo "${NOW}" > "${CACHE_FILE}"
 
 python3 - "${LOCAL_VER}" "${JSON}" <<'PY'
 import json, sys
