@@ -162,7 +162,8 @@ def build_html(
     fs = pick_font_size(text, is_poster=is_poster)
     avatar_char = html.escape(((name or "").strip() or "L")[0])
     tag_html = f'<div class="tag">{html.escape(tag)}</div>' if tag else ""
-    title_html = f'<h1 class="title">{html.escape(title)}</h1>' if title else ""
+    title_escaped = "<br/>".join(html.escape(ln) for ln in title.replace("\\n", "\n").splitlines()) if title else ""
+    title_html = f'<h1 class="title">{title_escaped}</h1>' if title_escaped else ""
     body_html = format_paragraphs(text)
     right_top = (
         f'<div class="page-badge">{html.escape(page_badge)}</div>'
