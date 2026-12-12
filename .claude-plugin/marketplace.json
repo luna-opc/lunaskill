@@ -1,0 +1,46 @@
+{
+  "name": "lunaskill",
+  "owner": {
+    "name": "Luna"
+  },
+  "metadata": {
+    "description": "面向有产品/服务的老板与一人公司：装在 AI 里的新媒体获客顾问与实战工具箱（26 个零依赖 Skill + 10 套深度弹药库 + 3 个真脚本硬工具）",
+    "version": "2.1.0"
+  },
+  "plugins": [
+    {
+      "name": "luna",
+      "source": "./",
+      "description": "lunaskill 完整 26 个开源获客与商业顾问 Skill：含 GEO AI 搜索获客、一鱼多吃多平台改写、获客短视频口播、5 模板批量 Chrome 图文卡片、公众号 1 秒排版、Python 商业体检一票否决打分、50 条小红书标题公式、24 条中文 AI 指纹、15 维对标表与三大平台排雷矩阵",
+      "version": "2.1.0",
+      "skills": [
+        "./skills/luna",
+        "./skills/luna-coach",
+        "./skills/luna-archive",
+        "./skills/luna-geo",
+        "./skills/luna-repurpose",
+        "./skills/luna-video-script",
+        "./skills/luna-card",
+        "./skills/luna-wechat",
+        "./skills/luna-biz",
+        "./skills/luna-offer",
+        "./skills/luna-jtbd",
+        "./skills/luna-ip",
+        "./skills/luna-close",
+        "./skills/luna-newbie",
+        "./skills/luna-benchmark",
+        "./skills/luna-idea",
+        "./skills/luna-xhs-title",
+        "./skills/luna-hook",
+        "./skills/luna-script-flow",
+        "./skills/luna-clip",
+        "./skills/luna-humanize",
+        "./skills/luna-risk",
+        "./skills/luna-action",
+        "./skills/luna-goal",
+        "./skills/luna-roundtable",
+        "./skills/luna-vault"
+      ]
+    }
+  ]
+}

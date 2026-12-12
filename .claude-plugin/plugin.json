@@ -1,0 +1,9 @@
+{
+  "name": "luna",
+  "version": "2.1.0",
+  "description": "lunaskill：面向有产品/服务的老板与一人公司的开源 AI 获客顾问工具箱（26 个 Skill + 10 套弹药库 + 3 个零依赖脚本）",
+  "author": {
+    "name": "Luna"
+  },
+  "license": "CC-BY-NC-4.0"
+}

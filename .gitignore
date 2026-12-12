@@ -1,0 +1,6 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.png
+!docs/assets/*.png
+.luna/
