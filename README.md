@@ -1,7 +1,10 @@
 # lunaskill · 面向老板与一人公司的开源「搞钱 + AI 获客」工具箱
 
+![lunaskill 26 个搞钱与 AI 获客 Skill 全景地图](docs/assets/lunaskill-overview-16x9.png)
+
 > **装上就能直接帮你算账、定价、谈单、获客出成品的 26 个实战 Skill + 16 套厚实行业弹药库 + 3 个零依赖真脚本。**  
-> 专为**有产品/有服务想做新媒体获客的老板**与**一人公司创业者**打造：拒绝 2000 字 AI 废话墙、拒绝爹味说教、不让用户复制提示词、全部本地秒响应。
+> 专为**有产品/有服务想做新媒体获客的老板**与**一人公司创业者**打造：拒绝 2000 字 AI 废话墙、拒绝爹味说教、不让用户复制提示词、全部本地秒响应。  
+> 📱 [查看竖版 3:4 高清海报图（适合小红书 / 朋友圈保存分享）](docs/assets/lunaskill-overview-3x4.png)
 
 ![Version](https://img.shields.io/badge/version-2.2.0-111827.svg?style=flat-square)
 ![Skills](https://img.shields.io/badge/skills-26-2563eb.svg?style=flat-square)
