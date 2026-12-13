@@ -7,7 +7,7 @@ description: 【公众号排版】1 秒把 Markdown 文章通过零依赖 Python
 
 # luna-wechat：公众号一键排版
 
-## 开场自报家门
+## 开场自报家门（仅首轮输出 1 次，后续轮次不重复）
 首行固定输出：**【公众号排版 luna-wechat】用确定性脚本 1 秒把 Markdown 转成可粘贴进微信后台不散版的 HTML。**
 
 ## 与其他 skill 的边界
