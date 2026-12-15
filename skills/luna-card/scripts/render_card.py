@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""lunaskill 图文卡片工作室渲染器（零外部依赖 · v2.1 5 模板 + 批量组图版）。
+"""lunaskill 图文卡片工作室渲染器（零外部依赖 · v3.0 小红书爆款杂志美学引擎）。
 
 调用本机 Chrome/Chromium 无头模式，将文字确定性渲染为 1080x1440 (3:4) 高清 PNG 图文卡片。
-内置 5 套小红书/朋友圈高点击模板：
-  - minimal   极简白卡（高级暖灰背景 + 居中留白白卡，适合干货金句）
-  - editorial 杂志暗金（深炭黑 + 暖金点缀，适合强观点/商业洞察）
-  - warm      暖纸笔记（米白手账底 + 琥珀标签，适合复盘/故事）
-  - memo      备忘录风（仿手机备忘录顶部栏 + 暖黄高亮，小红书超高点击率）
-  - poster    大字报风（黑黄/高反差大标题视觉冲击，适合反常识/避坑/对比）
+核心视觉升级（告别传统小框鸡汤图）：
+  - 全出血 1080×1440 杂志级版面 + 封面(01)/内页(02+) 自动差异化构图
+  - 标题核心句自动荧光笔高亮 + 列表项自动转为编号实体卡片 / iOS 备忘录勾选条
+  - 5 套高审美爆款皮肤：
+      * minimal   液态玻璃（Apple 柔和光感渐变 + 通透白玻璃卡片 + 靛蓝点缀）
+      * warm      手账杂志（全出血奶油米纸微点阵 + 陶土棕强调 + 黄荧光笔高亮）
+      * memo      真备忘录（高还原 iPhone 备忘录横线纸 + 琥珀顶栏 + 勾选圆圈）
+      * editorial 高定画报（象牙白 + 炭黑杂志刊头 + 细线网格 + 暖金徽标）
+      * poster    包豪斯大字报（暖白高反差黑框 + 酸性荧光黄冲击条）
 
 支持单张生成（--text）与一键批量出组图（--batch-file，按 --- 分隔每张卡片）。
 """
 import argparse
 import html
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,12 +26,22 @@ from datetime import date
 from pathlib import Path
 
 CHROME_CANDIDATES = [
+    # macOS
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    # Windows default Chrome / Edge install paths
+    os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"), "Google", "Chrome", "Application", "chrome.exe"),
+    os.path.join(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"), "Google", "Chrome", "Application", "chrome.exe"),
+    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome", "Application", "chrome.exe"),
+    os.path.join(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
+    os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"), "Microsoft", "Edge", "Application", "msedge.exe"),
+    # Linux / PATH fallback
     shutil.which("google-chrome") or "",
     shutil.which("chromium") or "",
     shutil.which("chromium-browser") or "",
+    shutil.which("chrome") or "",
+    shutil.which("msedge") or "",
 ]
 
 
@@ -40,22 +54,6 @@ def find_chrome() -> str:
     )
 
 
-def pick_font_size(text: str, is_poster: bool = False) -> int:
-    n = len(text.strip())
-    base = 56 if is_poster else 52
-    if n <= 35:
-        return base
-    if n <= 75:
-        return base - 8
-    if n <= 130:
-        return base - 14
-    if n <= 220:
-        return base - 18
-    return 30
-
-
-import re
-
 def render_inline_md(s: str) -> str:
     esc = html.escape(s)
     esc = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", esc)
@@ -63,103 +61,169 @@ def render_inline_md(s: str) -> str:
     return esc
 
 
-def format_paragraphs(text: str) -> str:
+def style_cover_title(title: str) -> str:
+    """将标题自动分段并为关键后半句加上荧光笔高亮，提升小红书双列点击率。"""
+    raw = title.replace("\\n", "\n").strip()
+    if not raw:
+        return ""
+    if "\n" in raw:
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        if len(lines) >= 2:
+            head = "<br/>".join(html.escape(x) for x in lines[:-1])
+            tail = html.escape(lines[-1])
+            return f'{head}<br/><span class="hl">{tail}</span>'
+        return html.escape(lines[0])
+    # 按中文冒号 / 逗号 / 问号切分出视觉钩子句
+    for sep in ("：", ":", "？", "?", "，", ","):
+        if sep in raw:
+            idx = raw.find(sep)
+            left = raw[: idx + 1]
+            right = raw[idx + 1 :].strip()
+            if len(left) >= 3 and len(right) >= 3:
+                return f'{html.escape(left)}<br/><span class="hl">{html.escape(right)}</span>'
+    return html.escape(raw)
+
+
+def parse_structured_body(text: str, is_memo: bool = False) -> tuple[str, int]:
+    """将列表项自动转成编号卡片/勾选条，引用行转成高亮金句块，告别纯文字堆砌。"""
     normalized = text.replace("\\n", "\n").strip()
     if not normalized:
-        return "<p></p>"
-    blocks = [b.strip() for b in normalized.split("\n\n") if b.strip()]
-    paras = []
-    for block in blocks:
-        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
-        if not lines:
-            continue
-        rendered = []
-        for ln in lines:
-            if ln.startswith("> "):
-                rendered.append(f'<span class="inline-quote">{render_inline_md(ln[2:].strip())}</span>')
-            elif ln.startswith(("- ", "• ")):
-                rendered.append(f"• {render_inline_md(ln[2:].strip())}")
+        return "", 0
+
+    lines = [ln.strip() for ln in normalized.splitlines() if ln.strip()]
+    items_html = []
+    bullet_idx = 0
+    total_chars = len(normalized)
+
+    for ln in lines:
+        if ln.startswith("> "):
+            quote_text = render_inline_md(ln[2:].strip())
+            items_html.append(f'<div class="callout-quote"><span class="q-bar"></span><div>{quote_text}</div></div>')
+        elif re.match(r"^([-•*·]|(\d+[.、\)]))\s*", ln):
+            bullet_idx += 1
+            clean = re.sub(r"^([-•*·]|(\d+[.、\)]))\s*", "", ln).strip()
+            # 如果包含冒号，将前半段加粗作为要点小标题
+            formatted = render_inline_md(clean)
+            if "：" in clean and "**" not in clean:
+                p1, p2 = clean.split("：", 1)
+                if 2 <= len(p1) <= 12:
+                    formatted = f'<strong>{html.escape(p1)}：</strong>{render_inline_md(p2)}'
+            if is_memo:
+                marker = '<span class="memo-check">✓</span>'
             else:
-                rendered.append(render_inline_md(ln))
-        paras.append(f"<p>{'<br/>'.join(rendered)}</p>")
-    return "\n".join(paras) if paras else "<p></p>"
+                marker = f'<span class="item-num">{bullet_idx:02d}</span>'
+            items_html.append(f'<div class="point-row">{marker}<div class="point-text">{formatted}</div></div>')
+        else:
+            items_html.append(f'<p class="lead-para">{render_inline_md(ln)}</p>')
+
+    return "\n".join(items_html), total_chars
 
 
 THEMES = {
     "minimal": {
-        "page_bg": "linear-gradient(145deg, #EAECEF 0%, #DCE1E8 100%)",
-        "card_bg": "#FFFFFF",
-        "card_border": "1px solid rgba(15, 23, 42, 0.06)",
-        "card_shadow": "0 32px 72px rgba(15, 23, 42, 0.12), 0 4px 16px rgba(15, 23, 42, 0.05)",
-        "tag_bg": "#111827",
-        "tag_color": "#FFFFFF",
-        "title_color": "#0F172A",
-        "text_color": "#1E293B",
-        "muted_color": "#64748B",
-        "accent": "#2563EB",
-        "divider": "#E2E8F0",
-        "avatar_bg": "#111827",
+        "name": "液态玻璃",
+        "page_bg": (
+            "radial-gradient(circle at 12% 10%, rgba(196, 181, 253, 0.42) 0%, transparent 46%),"
+            "radial-gradient(circle at 88% 16%, rgba(251, 207, 232, 0.45) 0%, transparent 45%),"
+            "radial-gradient(circle at 75% 88%, rgba(167, 243, 208, 0.36) 0%, transparent 50%),"
+            "linear-gradient(160deg, #F6F8FF 0%, #FAF7FF 52%, #F4FBF8 100%)"
+        ),
+        "texture": "none",
+        "ink": "#0F172A",
+        "sub_ink": "#334155",
+        "muted": "#64748B",
+        "accent": "#4F46E5",
+        "accent_soft": "rgba(79, 70, 229, 0.10)",
+        "hl_bg": "linear-gradient(180deg, transparent 54%, rgba(165, 180, 252, 0.55) 54%)",
+        "row_bg": "rgba(255, 255, 255, 0.78)",
+        "row_border": "1.5px solid rgba(255, 255, 255, 0.96)",
+        "row_shadow": "0 10px 30px rgba(79, 70, 229, 0.06)",
+        "tag_bg": "rgba(255, 255, 255, 0.88)",
+        "tag_color": "#4F46E5",
+        "tag_border": "1.5px solid rgba(79, 70, 229, 0.22)",
+        "divider": "rgba(15, 23, 42, 0.08)",
+        "avatar_bg": "linear-gradient(135deg, #6366F1, #EC4899)",
         "avatar_color": "#FFFFFF",
-    },
-    "editorial": {
-        "page_bg": "radial-gradient(circle at 20% 15%, #232730 0%, #111318 100%)",
-        "card_bg": "#181B22",
-        "card_border": "1px solid rgba(212, 175, 55, 0.28)",
-        "card_shadow": "0 36px 80px rgba(0, 0, 0, 0.55)",
-        "tag_bg": "rgba(212, 175, 55, 0.16)",
-        "tag_color": "#E5C158",
-        "title_color": "#F8FAFC",
-        "text_color": "#E2E8F0",
-        "muted_color": "#94A3B8",
-        "accent": "#E5C158",
-        "divider": "rgba(255, 255, 255, 0.10)",
-        "avatar_bg": "#E5C158",
-        "avatar_color": "#111318",
     },
     "warm": {
-        "page_bg": "linear-gradient(155deg, #F5EFE6 0%, #EADBC8 100%)",
-        "card_bg": "#FFFDF9",
-        "card_border": "1px solid rgba(180, 130, 80, 0.18)",
-        "card_shadow": "0 28px 64px rgba(120, 82, 42, 0.12)",
-        "tag_bg": "#FEF3C7",
-        "tag_color": "#92400E",
-        "title_color": "#292524",
-        "text_color": "#44403C",
-        "muted_color": "#78716C",
-        "accent": "#D97706",
-        "divider": "#F0E6D8",
-        "avatar_bg": "#D97706",
-        "avatar_color": "#FFFFFF",
+        "name": "手账杂志",
+        "page_bg": "linear-gradient(170deg, #FBF7F0 0%, #F5ECDF 100%)",
+        "texture": "radial-gradient(rgba(160, 120, 80, 0.14) 1.4px, transparent 1.4px)",
+        "ink": "#1F1916",
+        "sub_ink": "#3F3530",
+        "muted": "#8A796D",
+        "accent": "#C85A32",
+        "accent_soft": "rgba(200, 90, 50, 0.11)",
+        "hl_bg": "linear-gradient(180deg, transparent 56%, rgba(253, 215, 102, 0.65) 56%)",
+        "row_bg": "rgba(255, 253, 248, 0.88)",
+        "row_border": "1.5px solid rgba(190, 152, 114, 0.24)",
+        "row_shadow": "0 8px 24px rgba(120, 82, 42, 0.05)",
+        "tag_bg": "#C85A32",
+        "tag_color": "#FFFDF9",
+        "tag_border": "none",
+        "divider": "rgba(138, 121, 109, 0.22)",
+        "avatar_bg": "#C85A32",
+        "avatar_color": "#FFFDF9",
     },
     "memo": {
-        "page_bg": "#F2F2F7",
-        "card_bg": "#FFFFFF",
-        "card_border": "1px solid rgba(0, 0, 0, 0.08)",
-        "card_shadow": "0 24px 60px rgba(0, 0, 0, 0.08)",
-        "tag_bg": "#FEF08A",
-        "tag_color": "#854D0E",
-        "title_color": "#1C1C1E",
-        "text_color": "#2C2C2E",
-        "muted_color": "#8E8E93",
-        "accent": "#EAB308",
-        "divider": "#EFEFF4",
+        "name": "真备忘录",
+        "page_bg": "#FFFEFA",
+        "texture": "repeating-linear-gradient(180deg, transparent 0px, transparent 71px, rgba(217, 179, 108, 0.16) 71px, rgba(217, 179, 108, 0.16) 73px)",
+        "ink": "#1C1C1E",
+        "sub_ink": "#2C2C2E",
+        "muted": "#8E8E93",
+        "accent": "#D98A00",
+        "accent_soft": "rgba(245, 158, 11, 0.14)",
+        "hl_bg": "linear-gradient(180deg, transparent 52%, rgba(254, 226, 98, 0.78) 52%)",
+        "row_bg": "rgba(255, 255, 255, 0.84)",
+        "row_border": "1.5px solid rgba(217, 138, 0, 0.16)",
+        "row_shadow": "0 6px 20px rgba(0, 0, 0, 0.03)",
+        "tag_bg": "#FEF3C7",
+        "tag_color": "#92400E",
+        "tag_border": "1px solid rgba(217, 138, 0, 0.28)",
+        "divider": "rgba(0, 0, 0, 0.08)",
         "avatar_bg": "#F59E0B",
         "avatar_color": "#FFFFFF",
     },
+    "editorial": {
+        "name": "高定画报",
+        "page_bg": "linear-gradient(165deg, #F8F7F4 0%, #EFECE6 100%)",
+        "texture": "none",
+        "ink": "#111111",
+        "sub_ink": "#2B2B2B",
+        "muted": "#737373",
+        "accent": "#111111",
+        "accent_soft": "rgba(17, 17, 17, 0.07)",
+        "hl_bg": "linear-gradient(180deg, transparent 62%, rgba(217, 185, 118, 0.52) 62%)",
+        "row_bg": "rgba(255, 255, 255, 0.76)",
+        "row_border": "1px solid rgba(17, 17, 17, 0.12)",
+        "row_shadow": "none",
+        "tag_bg": "#111111",
+        "tag_color": "#F8F7F4",
+        "tag_border": "none",
+        "divider": "rgba(17, 17, 17, 0.18)",
+        "avatar_bg": "#111111",
+        "avatar_color": "#E5C158",
+    },
     "poster": {
-        "page_bg": "#0B0D12",
-        "card_bg": "#11141C",
-        "card_border": "4px solid #FACC15",
-        "card_shadow": "0 36px 90px rgba(0, 0, 0, 0.7)",
-        "tag_bg": "#FACC15",
-        "tag_color": "#0B0D12",
-        "title_color": "#FACC15",
-        "text_color": "#F8FAFC",
-        "muted_color": "#94A3B8",
-        "accent": "#FACC15",
-        "divider": "rgba(250, 204, 21, 0.25)",
-        "avatar_bg": "#FACC15",
-        "avatar_color": "#0B0D12",
+        "name": "包豪斯大字报",
+        "page_bg": "#FFFDF4",
+        "texture": "none",
+        "ink": "#111111",
+        "sub_ink": "#1F1F1F",
+        "muted": "#525252",
+        "accent": "#111111",
+        "accent_soft": "#FFE600",
+        "hl_bg": "linear-gradient(180deg, transparent 42%, #FFE600 42%)",
+        "row_bg": "#FFFFFF",
+        "row_border": "3px solid #111111",
+        "row_shadow": "8px 8px 0px #111111",
+        "tag_bg": "#FFE600",
+        "tag_color": "#111111",
+        "tag_border": "3px solid #111111",
+        "divider": "#111111",
+        "avatar_bg": "#111111",
+        "avatar_color": "#FFE600",
     },
 }
 
@@ -173,28 +237,64 @@ def build_html(
     dt: str,
     theme_key: str,
     page_badge: str = "",
+    is_cover: bool = False,
 ) -> str:
     t = THEMES[theme_key]
     is_poster = theme_key == "poster"
     is_memo = theme_key == "memo"
-    fs = pick_font_size(text, is_poster=is_poster)
+    is_editorial = theme_key == "editorial"
+
     avatar_char = html.escape(((name or "").strip() or "L")[0])
-    tag_html = f'<div class="tag">{html.escape(tag)}</div>' if tag else ""
-    title_escaped = "<br/>".join(html.escape(ln) for ln in title.replace("\\n", "\n").splitlines()) if title else ""
-    title_html = f'<h1 class="title">{title_escaped}</h1>' if title_escaped else ""
-    body_html = format_paragraphs(text)
-    right_top = (
-        f'<div class="page-badge">{html.escape(page_badge)}</div>'
-        if page_badge
-        else ('<div class="memo-nav">完成</div>' if is_memo else '<div class="quote-mark">“</div>')
+    body_html, total_chars = parse_structured_body(text, is_memo=is_memo)
+
+    # 动态字号：封面更炸裂，内页重阅读舒适度
+    if is_cover:
+        title_size = 80 if len(title) <= 18 else (70 if len(title) <= 26 else 62)
+        point_fs = 36 if total_chars <= 95 else (32 if total_chars <= 150 else 28)
+    else:
+        title_size = 64 if len(title) <= 20 else 56
+        point_fs = 37 if total_chars <= 110 else (33 if total_chars <= 170 else 29)
+
+    title_styled = style_cover_title(title) if title else ""
+    title_html = f'<h1 class="hero-title">{title_styled}</h1>' if title_styled else ""
+
+    # 顶栏设计
+    if is_memo:
+        top_chrome = f"""
+        <div class="memo-chrome">
+          <div class="memo-left">‹ 备忘录</div>
+          <div class="memo-center">{html.escape(dt)}</div>
+          <div class="memo-right">•••</div>
+        </div>"""
+    elif is_editorial:
+        top_chrome = f"""
+        <div class="editorial-masthead">
+          <span>ISSUE · {html.escape(dt[:7])}</span>
+          <span>{html.escape(tag or 'EDITORIAL')}</span>
+          <span>{html.escape(page_badge or 'FEATURE')}</span>
+        </div>"""
+    else:
+        top_chrome = ""
+
+    tag_pill = f'<div class="tag-pill">{html.escape(tag)}</div>' if (tag and not is_editorial) else ""
+    page_pill = (
+        f'<div class="page-pill">{html.escape(page_badge)}</div>'
+        if (page_badge and not is_editorial)
+        else ('<div class="page-pill">SWIPE →</div>' if (is_cover and not is_editorial) else "")
     )
-    memo_bar = (
-        f'<div class="memo-bar"><span>‹ 备忘录</span><span class="memo-time">{html.escape(dt)}</span><span>•••</span></div>'
-        if is_memo
+    meta_bar = (
+        f'<div class="meta-bar">{tag_pill}{page_pill}</div>'
+        if (tag_pill or page_pill)
         else ""
     )
-    title_size = 64 if is_poster else 54
-    card_radius = 24 if is_poster else 40
+
+    swipe_hint = (
+        '<div class="swipe-chip">右滑看下一页 →</div>'
+        if is_cover and page_badge
+        else f'<div class="date-label">{html.escape(dt)}</div>'
+    )
+
+    bg_size = "28px 28px" if theme_key == "warm" else "auto"
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -207,102 +307,206 @@ def build_html(
     height: 1440px;
     overflow: hidden;
     background: {t["page_bg"]};
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 68px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    color: {t["ink"]};
+    -webkit-font-smoothing: antialiased;
   }}
-  .card {{
-    width: 100%;
-    min-height: 980px;
-    max-height: 1304px;
-    background: {t["card_bg"]};
-    border: {t["card_border"]};
-    border-radius: {card_radius}px;
-    box-shadow: {t["card_shadow"]};
-    padding: 68px 72px 60px;
+  .canvas {{
+    width: 1080px;
+    height: 1440px;
+    position: relative;
+    background-image: {t["texture"]};
+    background-size: {bg_size};
+    padding: { '64px 76px 60px' if not is_poster else '58px 70px 58px' };
     display: flex;
     flex-direction: column;
     justify-content: space-between;
   }}
-  .memo-bar {{
+  /* 杂志顶部装饰细线 */
+  .top-accent-line {{
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: { '14px' if is_poster else '8px' };
+    background: { '#FFE600' if is_poster else t["accent"] };
+    opacity: { '1' if is_poster else '0.85' };
+  }}
+  .memo-chrome {{
     display: flex;
     align-items: center;
     justify-content: space-between;
-    color: #D97706;
-    font-size: 28px;
+    padding-bottom: 24px;
+    margin-bottom: 24px;
+    border-bottom: 2px solid rgba(217, 138, 0, 0.18);
+    font-size: 30px;
+    font-weight: 700;
+    color: #D98A00;
+  }}
+  .memo-center {{
+    font-size: 24px;
     font-weight: 600;
-    padding-bottom: 28px;
-    margin-bottom: 32px;
-    border-bottom: 2px solid #F3F4F6;
+    color: #8E8E93;
   }}
-  .memo-time {{ color: #8E8E93; font-size: 24px; font-weight: 500; }}
-  .top {{
+  .editorial-masthead {{
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 40px;
+    padding-bottom: 22px;
+    margin-bottom: 34px;
+    border-top: 3px solid #111111;
+    border-bottom: 1.5px solid #111111;
+    padding-top: 18px;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #111111;
   }}
-  .tag {{
-    display: inline-block;
+  .meta-bar {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: { '34px' if is_cover else '28px' };
+  }}
+  .tag-pill {{
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 28px;
+    border-radius: { '10px' if is_poster else '999px' };
     background: {t["tag_bg"]};
     color: {t["tag_color"]};
-    font-size: 26px;
-    font-weight: 700;
-    padding: 10px 26px;
-    border-radius: {8 if is_poster else 999}px;
-    letter-spacing: 1px;
+    border: {t["tag_border"]};
+    font-size: 27px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    box-shadow: { '4px 4px 0px #111111' if is_poster else '0 6px 18px rgba(15,23,42,0.06)' };
   }}
-  .quote-mark {{
-    font-size: 84px;
-    line-height: 1;
-    color: {t["accent"]};
-    opacity: 0.35;
-    font-family: Georgia, serif;
-  }}
-  .memo-nav {{ color: #D97706; font-size: 26px; font-weight: 600; }}
-  .page-badge {{
+  .page-pill {{
     font-size: 26px;
-    font-weight: 700;
-    color: {t["muted_color"]};
+    font-weight: 800;
+    color: {t["muted"]};
     letter-spacing: 2px;
+    padding: 8px 20px;
+    border-radius: 999px;
+    background: {t["accent_soft"]};
+    color: {t["accent"]};
   }}
-  .content {{
+  .main-stage {{
     flex: 1;
     display: flex;
     flex-direction: column;
     justify-content: center;
+    gap: { '42px' if is_cover else '34px' };
   }}
-  .title {{
+  .hero-title {{
     font-size: {title_size}px;
-    line-height: 1.28;
+    line-height: 1.24;
     font-weight: 900;
-    color: {t["title_color"]};
-    margin-bottom: 36px;
-    letter-spacing: -0.5px;
-  }}
-  .body p {{
-    font-size: {fs}px;
-    line-height: 1.65;
-    color: {t["text_color"]};
-    font-weight: {600 if is_poster else 500};
-    margin-bottom: 28px;
+    letter-spacing: -1.5px;
+    color: {t["ink"]};
     word-break: break-word;
   }}
-  .body p:last-child {{ margin-bottom: 0; }}
+  .hero-title .hl {{
+    background: {t["hl_bg"]};
+    padding: 0 8px 4px;
+    border-radius: 8px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }}
+  .body-stack {{
+    display: flex;
+    flex-direction: column;
+    gap: { '22px' if is_cover else '24px' };
+  }}
+  .point-row {{
+    display: flex;
+    align-items: flex-start;
+    gap: 22px;
+    padding: { '26px 30px' if not is_memo else '22px 28px' };
+    border-radius: { '16px' if is_poster else '24px' };
+    background: {t["row_bg"]};
+    border: {t["row_border"]};
+    box-shadow: {t["row_shadow"]};
+  }}
+  .item-num {{
+    flex-shrink: 0;
+    width: 52px;
+    height: 52px;
+    border-radius: { '10px' if is_poster else '16px' };
+    background: { '#FFE600' if is_poster else t["accent_soft"] };
+    color: { '#111111' if is_poster else t["accent"] };
+    border: { '2.5px solid #111111' if is_poster else 'none' };
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 900;
+    margin-top: 2px;
+  }}
+  .memo-check {{
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #F59E0B;
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 900;
+    margin-top: 4px;
+  }}
+  .point-text {{
+    font-size: {point_fs}px;
+    line-height: 1.48;
+    font-weight: 600;
+    color: {t["sub_ink"]};
+    word-break: break-word;
+  }}
+  .point-text strong {{
+    color: {t["ink"]};
+    font-weight: 900;
+  }}
+  .lead-para {{
+    font-size: {point_fs + 2}px;
+    line-height: 1.62;
+    font-weight: 600;
+    color: {t["sub_ink"]};
+  }}
+  .callout-quote {{
+    display: flex;
+    gap: 20px;
+    padding: 26px 30px;
+    border-radius: 20px;
+    background: {t["accent_soft"]};
+    font-size: {point_fs}px;
+    line-height: 1.5;
+    font-weight: 800;
+    color: {t["ink"]};
+  }}
+  .q-bar {{
+    width: 8px;
+    border-radius: 999px;
+    background: {t["accent"]};
+    flex-shrink: 0;
+  }}
   .footer {{
-    margin-top: 48px;
-    padding-top: 32px;
-    border-top: 2px solid {t["divider"]};
+    margin-top: 34px;
+    padding-top: 28px;
+    border-top: { '3px solid #111111' if is_poster else f'2px solid {t["divider"]}' };
     display: flex;
     align-items: center;
     justify-content: space-between;
   }}
-  .author {{ display: flex; align-items: center; gap: 20px; }}
+  .author {{
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }}
   .avatar {{
-    width: 66px;
-    height: 66px;
+    width: 68px;
+    height: 68px;
     border-radius: 50%;
     background: {t["avatar_bg"]};
     color: {t["avatar_color"]};
@@ -310,23 +514,46 @@ def build_html(
     align-items: center;
     justify-content: center;
     font-size: 30px;
-    font-weight: 800;
+    font-weight: 900;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
   }}
-  .author-name {{ font-size: 28px; font-weight: 700; color: {t["title_color"] if not is_poster else "#FFFFFF"}; }}
-  .author-handle {{ font-size: 23px; color: {t["muted_color"]}; margin-top: 4px; }}
-  .date {{ font-size: 24px; color: {t["muted_color"]}; font-weight: 500; }}
+  .author-name {{
+    font-size: 29px;
+    font-weight: 800;
+    color: {t["ink"]};
+  }}
+  .author-handle {{
+    font-size: 23px;
+    font-weight: 600;
+    color: {t["muted"]};
+    margin-top: 3px;
+  }}
+  .date-label {{
+    font-size: 24px;
+    font-weight: 600;
+    color: {t["muted"]};
+  }}
+  .swipe-chip {{
+    font-size: 25px;
+    font-weight: 800;
+    padding: 12px 26px;
+    border-radius: 999px;
+    background: { '#111111' if is_poster else t["accent"] };
+    color: { '#FFE600' if is_poster else '#FFFFFF' };
+    letter-spacing: 0.5px;
+  }}
 </style>
 </head>
 <body>
-  <div class="card">
-    {memo_bar}
-    <div class="top">
-      {tag_html}
-      {right_top}
+  <div class="canvas">
+    <div class="top-accent-line"></div>
+    <div>
+      {top_chrome}
+      {meta_bar}
     </div>
-    <div class="content">
+    <div class="main-stage">
       {title_html}
-      <div class="body">{body_html}</div>
+      <div class="body-stack">{body_html}</div>
     </div>
     <div class="footer">
       <div class="author">
@@ -336,7 +563,7 @@ def build_html(
           <div class="author-handle">{html.escape(handle)}</div>
         </div>
       </div>
-      <div class="date">{html.escape(dt)}</div>
+      {swipe_hint}
     </div>
   </div>
 </body>
@@ -381,7 +608,7 @@ def render_one(chrome: str, html_content: str, out_path: Path) -> None:
 
 def parse_batch(md_path: Path) -> list:
     raw = md_path.read_text(encoding="utf-8")
-    slides = [s.strip() for s in raw.split("\n---\n") if s.strip()]
+    slides = [s.strip() for s in re.split(r"\n\s*---\s*\n", raw) if s.strip()]
     items = []
     for s in slides:
         lines = s.splitlines()
@@ -397,7 +624,7 @@ def parse_batch(md_path: Path) -> list:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="lunaskill 3:4 图文卡片确定性渲染脚本（5 模板 + 批量组图）")
+    ap = argparse.ArgumentParser(description="lunaskill 3:4 图文卡片确定性渲染脚本（v3.0 5 模板 + 批量组图）")
     ap.add_argument("--text", default="", help="单张模式：卡片正文（支持 \\n 分段）")
     ap.add_argument("--title", default="", help="单张模式：可选大标题")
     ap.add_argument("--batch-file", default="", help="批量组图模式：Markdown 文件路径（用 --- 分隔每张卡片，首行 # 为标题）")
@@ -420,7 +647,10 @@ def main() -> None:
         total = len(slides)
         for idx, (title, body) in enumerate(slides, start=1):
             badge = f"{idx:02d} / {total:02d}"
-            html_content = build_html(body, title, args.tag, args.name, args.handle, args.date, args.theme, page_badge=badge)
+            html_content = build_html(
+                body, title, args.tag, args.name, args.handle, args.date, args.theme,
+                page_badge=badge, is_cover=(idx == 1),
+            )
             out_file = out_dir / f"card_{idx:02d}_{args.theme}.png"
             render_one(chrome, html_content, out_file)
             print(f"✅ [{badge}] {out_file} ({out_file.stat().st_size // 1024} KB)")
@@ -430,7 +660,10 @@ def main() -> None:
         raise RuntimeError("请提供 --text（单张模式）或 --batch-file（批量组图模式）。")
 
     out_path = Path(args.out).expanduser().resolve()
-    html_content = build_html(args.text, args.title, args.tag, args.name, args.handle, args.date, args.theme)
+    html_content = build_html(
+        args.text, args.title, args.tag, args.name, args.handle, args.date, args.theme,
+        is_cover=bool(args.title.strip()),
+    )
     render_one(chrome, html_content, out_path)
     print(f"✅ 已生成卡片（{args.theme}）：{out_path} ({out_path.stat().st_size // 1024} KB)")
 

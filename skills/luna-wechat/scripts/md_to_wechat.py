@@ -162,7 +162,56 @@ def md_to_wechat_inner(md: str, theme_key: str) -> str:
             i += 1
             continue
 
-        m_h = re.match(r"^(#{1,3})\s+(.+)$", stripped)
+        m_img = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", stripped)
+        if m_img:
+            alt_text = html.escape(m_img.group(1).strip())
+            img_url = html.escape(m_img.group(2).strip())
+            cap = f'<p style="text-align:center;font-size:12px;color:{t["muted"]};margin:6px 0 0;">{alt_text}</p>' if alt_text else ""
+            out.append(
+                f'<figure style="margin:18px 0;text-align:center;">'
+                f'<img src="{img_url}" alt="{alt_text}" style="max-width:100%;height:auto;border-radius:8px;display:block;margin:0 auto;"/>'
+                f'{cap}</figure>'
+            )
+            i += 1
+            continue
+
+        # Markdown Table support (header | --- | rows)
+        if "|" in stripped and i + 1 < len(lines) and re.match(r"^\s*\|?[\s:-]+\|[\s|:-]+\s*$", lines[i + 1]):
+            def split_row(ln: str) -> list:
+                s_ln = ln.strip()
+                if s_ln.startswith("|"):
+                    s_ln = s_ln[1:]
+                if s_ln.endswith("|"):
+                    s_ln = s_ln[:-1]
+                return [c.strip() for c in s_ln.split("|")]
+
+            headers = split_row(lines[i])
+            i += 2
+            body_rows = []
+            while i < len(lines) and "|" in lines[i] and lines[i].strip():
+                body_rows.append(split_row(lines[i]))
+                i += 1
+
+            th_html = "".join(
+                f'<th style="background:{t["quote_bg"]};color:{t["primary"]};font-weight:700;'
+                f'padding:8px 10px;border:1px solid {t["hr"]};text-align:left;font-size:13.5px;">{render_inline(h, t)}</th>'
+                for h in headers
+            )
+            tr_html = "".join(
+                "<tr>" + "".join(
+                    f'<td style="padding:8px 10px;border:1px solid {t["hr"]};color:{t["text"]};'
+                    f'font-size:13.5px;line-height:1.6;">{render_inline(c, t)}</td>'
+                    for c in row
+                ) + "</tr>"
+                for row in body_rows
+            )
+            out.append(
+                f'<table style="width:100%;border-collapse:collapse;margin:16px 0;border:1px solid {t["hr"]};">'
+                f'<thead><tr>{th_html}</tr></thead><tbody>{tr_html}</tbody></table>'
+            )
+            continue
+
+        m_h = re.match(r"^(#{1,4})\s+(.+)$", stripped)
         if m_h:
             lvl = len(m_h.group(1))
             content = render_inline(m_h.group(2).strip(), t)
@@ -176,10 +225,15 @@ def md_to_wechat_inner(md: str, theme_key: str) -> str:
                     f'<h2 style="font-size:18px;font-weight:700;color:{t["primary"]};'
                     f'line-height:1.45;margin:24px 0 12px;{t["h2_style"]}">{content}</h2>'
                 )
-            else:
+            elif lvl == 3:
                 out.append(
                     f'<h3 style="font-size:16px;font-weight:700;color:{t["accent"]};'
                     f'line-height:1.5;margin:18px 0 8px;">{content}</h3>'
+                )
+            else:
+                out.append(
+                    f'<h4 style="font-size:15px;font-weight:700;color:{t["primary"]};'
+                    f'line-height:1.5;margin:14px 0 6px;">{content}</h4>'
                 )
             i += 1
             continue
